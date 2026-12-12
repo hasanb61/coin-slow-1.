@@ -38,50 +38,107 @@ local WAREHOUSE_CFRAMES = {
 	),
 }
 
+local TRAIN_STATION_CFRAMES = {
+	["WarehouseFactory#1"] = CFrame.new(
+		-106.68631744384766, 857.6995849609375, -1056.5579833984375,
+		-0.998469352722168, 3.668600712103398e-08, -0.055308181792497635,
+		3.387735958426674e-08, 1, 5.171931860559198e-08,
+		0.055308181792497635, 4.976645939791524e-08, -0.998469352722168
+	),
+	["WarehouseFactory#2"] = CFrame.new(
+		-10.578072547912598, 857.6995849609375, -1058.7216796875,
+		-0.9994468688964844, -4.686964358291412e-12, -0.03325590863823891,
+		-1.3950750554769797e-09, 1, 4.178555101930215e-08,
+		0.03325590863823891, 4.180883195203933e-08, -0.9994468688964844
+	),
+	["WarehouseFactory#3"] = CFrame.new(
+		84.0318832397461, 857.6995849609375, -1057.83447265625,
+		-0.0046766470186412334, 3.961357109005803e-08, -0.9999890923500061,
+		-3.3475342497979454e-09, 1, 3.962966133030932e-08,
+		0.9999890923500061, 3.5328315828309087e-09, -0.0046766470186412334
+	),
+	["WarehouseFactory#4"] = CFrame.new(
+		179.9013214111328, 857.6995849609375, -1061.0025634765625,
+		0.005408305674791336, -1.0984511078504511e-07, -0.99998539686203,
+		8.56063842036292e-09, 1, -1.098004176469658e-07,
+		0.99998539686203, -7.966678872151078e-09, 0.005408305674791336
+	),
+}
+
 local function getKit()
 	return Workspace:FindFirstChild("Fros Studio's Tycoon Kit")
 end
 
-local function getMyFactory()
+local function findOwnedByFolderName(folderName)
 	local kit = getKit()
-	local factories = kit and kit:FindFirstChild("Factories")
-	if not factories then
+	local folder = kit and kit:FindFirstChild(folderName)
+	if not folder then
 		return nil
 	end
 
-	for _, factory in ipairs(factories:GetChildren()) do
-		local owner = factory:FindFirstChild("Owner")
+	for _, item in ipairs(folder:GetChildren()) do
+		local owner = item:FindFirstChild("Owner")
 		if owner and owner:IsA("ObjectValue") and owner.Value == player then
-			return factory
+			return item
 		end
 	end
 	return nil
+end
+
+local function getMyFactory()
+	return findOwnedByFolderName("Factories")
 end
 
 local function getMyWarehouse()
-	local kit = getKit()
-	local warehouses = kit and kit:FindFirstChild("Warehouses")
-	if not warehouses then
-		return nil
-	end
-
-	for _, wh in ipairs(warehouses:GetChildren()) do
-		local owner = wh:FindFirstChild("Owner")
-		if owner and owner:IsA("ObjectValue") and owner.Value == player then
-			return wh
-		end
-	end
-	return nil
+	return findOwnedByFolderName("Warehouses")
 end
 
+local function getMyWarehouseFactory()
+	return findOwnedByFolderName("WarehouseFactory")
+end
+
+local function getWarehouseTargetCF()
+	local wh = getMyWarehouse()
+	if not wh then
+		return nil, "Hata: Warehouse bulunamadi!"
+	end
+
+	local cf = WAREHOUSE_CFRAMES[wh.Name]
+	if not cf then
+		return nil, "Hata: " .. wh.Name .. " CFrame yok!"
+	end
+
+	return cf, wh.Name
+end
+
+local function getTrainStationTargetCF()
+	local wf = getMyWarehouseFactory()
+	if not wf then
+		return nil, "Hata: WarehouseFactory bulunamadi!"
+	end
+
+	local cf = TRAIN_STATION_CFRAMES[wf.Name]
+	if not cf then
+		return nil, "Hata: " .. wf.Name .. " CFrame yok!"
+	end
+
+	return cf, wf.Name
+end
+
+local function setStatus(text, isError)
+	statusLabel.Text = text
+	statusLabel.TextColor3 = isError and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(130, 230, 150)
+end
+
+-- Genişletilmiş GUI Oluşturma
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "TycoonWarehouseGui"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 220, 0, 130)
-mainFrame.Position = UDim2.new(0.03, 0, 0.4, 0)
+mainFrame.Size = UDim2.new(0, 250, 0, 178)
+mainFrame.Position = UDim2.new(0.03, 0, 0.38, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -94,7 +151,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, 0, 0, 28)
 titleLabel.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
 titleLabel.BorderSizePixel = 0
-titleLabel.Text = "Warehouse TP"
+titleLabel.Text = "Warehouse & Train TP"
 titleLabel.TextColor3 = Color3.fromRGB(240, 240, 240)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
@@ -102,7 +159,7 @@ titleLabel.Parent = mainFrame
 
 Instance.new("UICorner", titleLabel).CornerRadius = UDim.new(0, 8)
 
-local statusLabel = Instance.new("TextLabel")
+statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -16, 0, 20)
 statusLabel.Position = UDim2.new(0, 8, 0, 30)
 statusLabel.BackgroundTransparency = 1
@@ -128,60 +185,61 @@ local function makeBtn(text, yPos, bgColor)
 	return btn
 end
 
-local carBtn = makeBtn("April Fools Isinla", 54, Color3.fromRGB(45, 130, 220))
-local charBtn = makeBtn("Karakteri Isinla", 90, Color3.fromRGB(60, 170, 100))
+local carToWhBtn = makeBtn("April Fools -> Warehouse", 54, Color3.fromRGB(45, 130, 220))
+local charToWhBtn = makeBtn("Karakter -> Warehouse", 92, Color3.fromRGB(60, 170, 100))
+local charToTrainBtn = makeBtn("Karakter -> Train Station", 130, Color3.fromRGB(190, 115, 35))
 
-carBtn.MouseButton1Click:Connect(function()
-	local wh = getMyWarehouse()
-	if not wh then
-		statusLabel.Text = "Hata: Warehouse bulunamadi!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
-		return
-	end
-
-	local targetCF = WAREHOUSE_CFRAMES[wh.Name]
+-- 1. April Fools -> Warehouse
+carToWhBtn.MouseButton1Click:Connect(function()
+	local targetCF, info = getWarehouseTargetCF()
 	if not targetCF then
-		statusLabel.Text = "Hata: " .. wh.Name .. " CFrame yok!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+		setStatus(info, true)
 		return
 	end
 
 	local factory = getMyFactory()
 	local car = factory and factory:FindFirstChild("Cars") and factory.Cars:FindFirstChild("April Fools")
 	if not car then
-		statusLabel.Text = "Hata: April Fools bulunamadi!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+		setStatus("Hata: April Fools bulunamadi!", true)
 		return
 	end
 
 	car:PivotTo(targetCF)
-	statusLabel.Text = "Araba -> " .. wh.Name
-	statusLabel.TextColor3 = Color3.fromRGB(130, 230, 150)
+	setStatus("Araba -> " .. info, false)
 end)
 
-charBtn.MouseButton1Click:Connect(function()
-	local wh = getMyWarehouse()
-	if not wh then
-		statusLabel.Text = "Hata: Warehouse bulunamadi!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
-		return
-	end
-
-	local targetCF = WAREHOUSE_CFRAMES[wh.Name]
+-- 2. Karakter -> Warehouse
+charToWhBtn.MouseButton1Click:Connect(function()
+	local targetCF, info = getWarehouseTargetCF()
 	if not targetCF then
-		statusLabel.Text = "Hata: " .. wh.Name .. " CFrame yok!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+		setStatus(info, true)
 		return
 	end
 
 	local character = player.Character
 	if not character then
-		statusLabel.Text = "Hata: Karakter bulunamadi!"
-		statusLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+		setStatus("Hata: Karakter bulunamadi!", true)
 		return
 	end
 
 	character:PivotTo(targetCF)
-	statusLabel.Text = "Karakter -> " .. wh.Name
-	statusLabel.TextColor3 = Color3.fromRGB(130, 230, 150)
+	setStatus("Karakter -> " .. info, false)
+end)
+
+-- 3. Karakter -> Train Station
+charToTrainBtn.MouseButton1Click:Connect(function()
+	local targetCF, info = getTrainStationTargetCF()
+	if not targetCF then
+		setStatus(info, true)
+		return
+	end
+
+	local character = player.Character
+	if not character then
+		setStatus("Hata: Karakter bulunamadi!", true)
+		return
+	end
+
+	character:PivotTo(targetCF)
+	setStatus("Karakter -> Train (" .. info .. ")", false)
 end)
