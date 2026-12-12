@@ -1,15 +1,28 @@
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Her execute'ta eski GUI'leri temizle
+local INTERVAL = 0.5
+local GUI_NAME = "TycoonWarehouseGui"
+
+-- Her execute'ta eski GUI ve calisan donguleri temizle
 for _, gui in ipairs(playerGui:GetChildren()) do
-	if gui.Name == "TycoonWarehouseGui" then
+	if gui.Name == GUI_NAME then
 		gui:Destroy()
 	end
 end
+
+local loopTokens = {
+	Gold = 0,
+	Diamond = 0,
+}
+local loopStates = {
+	Gold = false,
+	Diamond = false,
+}
 
 local WAREHOUSE_CFRAMES = {
 	["Warehouse#1"] = CFrame.new(
@@ -125,71 +138,327 @@ local function getTrainStationTargetCF()
 	return cf, wf.Name
 end
 
-local function setStatus(text, isError)
-	statusLabel.Text = text
-	statusLabel.TextColor3 = isError and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(130, 230, 150)
+local function getTargetPivot(obj)
+	if obj:IsA("BasePart") then
+		return obj.CFrame * CFrame.new(0, (obj.Size.Y * 0.5) + 3, 0)
+	elseif obj:IsA("Model") then
+		local cf, size = obj:GetBoundingBox()
+		return cf * CFrame.new(0, (size.Y * 0.5) + 3, 0)
+	end
+	return nil
 end
 
--- Genişletilmiş GUI Oluşturma
+local function getOreTargets(folderName)
+	local gameFolder = Workspace:FindFirstChild("Game")
+	local oresFolder = gameFolder and gameFolder:FindFirstChild("Ores")
+	local targetFolder = oresFolder and oresFolder:FindFirstChild(folderName)
+	if not targetFolder then
+		return {}
+	end
+
+	local list = {}
+	for _, child in ipairs(targetFolder:GetChildren()) do
+		if getTargetPivot(child) then
+			table.insert(list, child)
+		end
+	end
+	return list
+end
+
+-- Modern Draggable Yardimci
+local function makeDraggable(frame, handle)
+	local dragging = false
+	local dragInput, dragStart, startPos
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- GUI Kurulumu
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "TycoonWarehouseGui"
+screenGui.Name = GUI_NAME
 screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 250, 0, 178)
-mainFrame.Position = UDim2.new(0.03, 0, 0.38, 0)
-mainFrame.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 276, 0, 314)
+mainFrame.Position = UDim2.new(0.03, 0, 0.25, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
 mainFrame.BorderSizePixel = 0
-mainFrame.Active = true
-mainFrame.Draggable = true
+mainFrame.ClipsDescendants = true
 mainFrame.Parent = screenGui
 
-Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(48, 54, 68)
+mainStroke.Thickness = 1
+mainStroke.Parent = mainFrame
+
+-- Header
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 38)
+header.BackgroundColor3 = Color3.fromRGB(24, 27, 35)
+header.BorderSizePixel = 0
+header.Parent = mainFrame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.Parent = header
+
+local headerFix = Instance.new("Frame")
+headerFix.Size = UDim2.new(1, 0, 0, 12)
+headerFix.Position = UDim2.new(0, 0, 1, -12)
+headerFix.BackgroundColor3 = Color3.fromRGB(24, 27, 35)
+headerFix.BorderSizePixel = 0
+headerFix.Parent = header
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, 0, 0, 28)
-titleLabel.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-titleLabel.BorderSizePixel = 0
-titleLabel.Text = "Warehouse & Train TP"
-titleLabel.TextColor3 = Color3.fromRGB(240, 240, 240)
+titleLabel.Size = UDim2.new(1, -80, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "TYCOON & ORE HUB"
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
-titleLabel.Parent = mainFrame
+titleLabel.Parent = header
 
-Instance.new("UICorner", titleLabel).CornerRadius = UDim.new(0, 8)
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Size = UDim2.new(0, 26, 0, 24)
+minimizeBtn.Position = UDim2.new(1, -60, 0.5, -12)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(38, 43, 55)
+minimizeBtn.Text = "-"
+minimizeBtn.TextColor3 = Color3.fromRGB(220, 225, 235)
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 14
+minimizeBtn.Parent = header
+Instance.new("UICorner", minimizeBtn).CornerRadius = UDim.new(0, 6)
 
-statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -16, 0, 20)
-statusLabel.Position = UDim2.new(0, 8, 0, 30)
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 26, 0, 24)
+closeBtn.Position = UDim2.new(1, -30, 0.5, -12)
+closeBtn.BackgroundColor3 = Color3.fromRGB(165, 45, 55)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+makeDraggable(mainFrame, header)
+
+-- Body
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.new(1, 0, 1, -38)
+body.Position = UDim2.new(0, 0, 0, 38)
+body.BackgroundTransparency = 1
+body.Parent = mainFrame
+
+local statusCard = Instance.new("Frame")
+statusCard.Size = UDim2.new(1, -20, 0, 28)
+statusCard.Position = UDim2.new(0, 10, 0, 8)
+statusCard.BackgroundColor3 = Color3.fromRGB(26, 30, 39)
+statusCard.BorderSizePixel = 0
+statusCard.Parent = body
+Instance.new("UICorner", statusCard).CornerRadius = UDim.new(0, 7)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -12, 1, 0)
+statusLabel.Position = UDim2.new(0, 6, 0, 0)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Hazir"
-statusLabel.TextColor3 = Color3.fromRGB(170, 220, 170)
-statusLabel.Font = Enum.Font.Gotham
+statusLabel.Text = "Durum: Hazir"
+statusLabel.TextColor3 = Color3.fromRGB(145, 225, 165)
+statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.TextSize = 11
-statusLabel.Parent = mainFrame
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Parent = statusCard
 
-local function makeBtn(text, yPos, bgColor)
+local function setStatus(text, isError)
+	statusLabel.Text = "Durum: " .. text
+	statusLabel.TextColor3 = isError and Color3.fromRGB(255, 115, 115) or Color3.fromRGB(145, 225, 165)
+end
+
+local function createSectionTitle(text, yPos)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -20, 0, 16)
+	lbl.Position = UDim2.new(0, 10, 0, yPos)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = string.upper(text)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Color3.fromRGB(130, 140, 160)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.Parent = body
+end
+
+local function createActionButton(text, yPos, color)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -16, 0, 30)
-	btn.Position = UDim2.new(0, 8, 0, yPos)
-	btn.BackgroundColor3 = bgColor
+	btn.Size = UDim2.new(1, -20, 0, 30)
+	btn.Position = UDim2.new(0, 10, 0, yPos)
+	btn.BackgroundColor3 = color
 	btn.BorderSizePixel = 0
 	btn.Text = text
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	btn.Font = Enum.Font.GothamSemibold
 	btn.TextSize = 12
-	btn.Parent = mainFrame
-
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	btn.Parent = body
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
 	return btn
 end
 
-local carToWhBtn = makeBtn("April Fools -> Warehouse", 54, Color3.fromRGB(45, 130, 220))
-local charToWhBtn = makeBtn("Karakter -> Warehouse", 92, Color3.fromRGB(60, 170, 100))
-local charToTrainBtn = makeBtn("Karakter -> Train Station", 130, Color3.fromRGB(190, 115, 35))
+local function createToggleRow(labelText, yPos, accentColor)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -20, 0, 34)
+	row.Position = UDim2.new(0, 10, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(25, 28, 36)
+	row.BorderSizePixel = 0
+	row.Parent = body
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
 
--- 1. April Fools -> Warehouse
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(42, 47, 58)
+	stroke.Thickness = 1
+	stroke.Parent = row
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -92, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Color3.fromRGB(230, 235, 245)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 12
+	lbl.Parent = row
+
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Size = UDim2.new(0, 72, 0, 24)
+	toggleBtn.Position = UDim2.new(1, -80, 0.5, -12)
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(52, 56, 68)
+	toggleBtn.BorderSizePixel = 0
+	toggleBtn.Text = "KAPALI"
+	toggleBtn.TextColor3 = Color3.fromRGB(205, 210, 220)
+	toggleBtn.Font = Enum.Font.GothamBold
+	toggleBtn.TextSize = 11
+	toggleBtn.Parent = row
+	Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
+
+	local function refreshVisual(isOn)
+		toggleBtn.Text = isOn and "AÇIK" or "KAPALI"
+		toggleBtn.BackgroundColor3 = isOn and accentColor or Color3.fromRGB(52, 56, 68)
+		toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		stroke.Color = isOn and accentColor or Color3.fromRGB(42, 47, 58)
+	end
+
+	return toggleBtn, refreshVisual
+end
+
+-- Bolum 1: Teleport
+createSectionTitle("Isinlanma", 42)
+local carToWhBtn = createActionButton("April Fools -> Warehouse", 60, Color3.fromRGB(46, 128, 218))
+local charToWhBtn = createActionButton("Karakter -> Warehouse", 95, Color3.fromRGB(56, 165, 102))
+local charToTrainBtn = createActionButton("Karakter -> Train Station", 130, Color3.fromRGB(196, 118, 34))
+
+-- Bolum 2: Auto Ore Farm (0.5s)
+createSectionTitle("Oto Maden TP (0.5s)", 168)
+local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP", 186, Color3.fromRGB(218, 168, 32))
+local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP", 225, Color3.fromRGB(56, 178, 224))
+
+-- Ortak Ore Loop Fonksiyonu
+local function stopOreLoop(key, setVisualFn, labelName)
+	loopStates[key] = false
+	loopTokens[key] = loopTokens[key] + 1
+	setVisualFn(false)
+	setStatus(labelName .. " durduruldu", false)
+end
+
+local function startOreLoop(key, folderName, labelName, setVisualFn)
+	loopStates[key] = true
+	loopTokens[key] = loopTokens[key] + 1
+	local myToken = loopTokens[key]
+	setVisualFn(true)
+	setStatus(labelName .. " aktif (0.5s)", false)
+
+	local function isActive()
+		return screenGui.Parent ~= nil and loopStates[key] and loopTokens[key] == myToken
+	end
+
+	task.spawn(function()
+		while isActive() do
+			local targets = getOreTargets(folderName)
+			if #targets == 0 then
+				setStatus(labelName .. ": hedef yok", true)
+				local elapsed = 0
+				while elapsed < INTERVAL and isActive() do
+					elapsed += task.wait(math.min(0.05, INTERVAL - elapsed))
+				end
+			else
+				for _, target in ipairs(targets) do
+					if not isActive() then
+						break
+					end
+
+					if target and target.Parent then
+						local character = player.Character
+						local root = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
+						local pivot = getTargetPivot(target)
+						if character and root and pivot then
+							character:PivotTo(pivot)
+						end
+					end
+
+					local elapsed = 0
+					while elapsed < INTERVAL and isActive() do
+						elapsed += task.wait(math.min(0.05, INTERVAL - elapsed))
+					end
+				end
+			end
+		end
+
+		if loopTokens[key] == myToken then
+			loopStates[key] = false
+			setVisualFn(false)
+		end
+	end)
+end
+
+-- Buton Baglantilari
 carToWhBtn.MouseButton1Click:Connect(function()
 	local targetCF, info = getWarehouseTargetCF()
 	if not targetCF then
@@ -200,7 +469,7 @@ carToWhBtn.MouseButton1Click:Connect(function()
 	local factory = getMyFactory()
 	local car = factory and factory:FindFirstChild("Cars") and factory.Cars:FindFirstChild("April Fools")
 	if not car then
-		setStatus("Hata: April Fools bulunamadi!", true)
+		setStatus("April Fools bulunamadi!", true)
 		return
 	end
 
@@ -208,7 +477,6 @@ carToWhBtn.MouseButton1Click:Connect(function()
 	setStatus("Araba -> " .. info, false)
 end)
 
--- 2. Karakter -> Warehouse
 charToWhBtn.MouseButton1Click:Connect(function()
 	local targetCF, info = getWarehouseTargetCF()
 	if not targetCF then
@@ -218,7 +486,7 @@ charToWhBtn.MouseButton1Click:Connect(function()
 
 	local character = player.Character
 	if not character then
-		setStatus("Hata: Karakter bulunamadi!", true)
+		setStatus("Karakter bulunamadi!", true)
 		return
 	end
 
@@ -226,7 +494,6 @@ charToWhBtn.MouseButton1Click:Connect(function()
 	setStatus("Karakter -> " .. info, false)
 end)
 
--- 3. Karakter -> Train Station
 charToTrainBtn.MouseButton1Click:Connect(function()
 	local targetCF, info = getTrainStationTargetCF()
 	if not targetCF then
@@ -236,10 +503,41 @@ charToTrainBtn.MouseButton1Click:Connect(function()
 
 	local character = player.Character
 	if not character then
-		setStatus("Hata: Karakter bulunamadi!", true)
+		setStatus("Karakter bulunamadi!", true)
 		return
 	end
 
 	character:PivotTo(targetCF)
 	setStatus("Karakter -> Train (" .. info .. ")", false)
+end)
+
+goldToggleBtn.MouseButton1Click:Connect(function()
+	if loopStates.Gold then
+		stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
+	else
+		startOreLoop("Gold", "GoldBlocks", "GoldBlocks", setGoldVisual)
+	end
+end)
+
+diamondToggleBtn.MouseButton1Click:Connect(function()
+	if loopStates.Diamond then
+		stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
+	else
+		startOreLoop("Diamond", "Diamonds", "Diamonds", setDiamondVisual)
+	end
+end)
+
+-- Kucult ve Kapat
+local minimized = false
+minimizeBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	body.Visible = not minimized
+	minimizeBtn.Text = minimized and "+" or "-"
+	mainFrame.Size = minimized and UDim2.new(0, 276, 0, 38) or UDim2.new(0, 276, 0, 314)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
+	stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
+	screenGui:Destroy()
 end)
