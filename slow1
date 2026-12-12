@@ -138,12 +138,11 @@ local function getTrainStationTargetCF()
 	return cf, wf.Name
 end
 
-local function getTargetPivot(obj)
+local function getTargetPosition(obj)
 	if obj:IsA("BasePart") then
-		return obj.CFrame * CFrame.new(0, (obj.Size.Y * 0.5) + 3, 0)
+		return obj.Position
 	elseif obj:IsA("Model") then
-		local cf, size = obj:GetBoundingBox()
-		return cf * CFrame.new(0, (size.Y * 0.5) + 3, 0)
+		return obj:GetPivot().Position
 	end
 	return nil
 end
@@ -158,11 +157,45 @@ local function getOreTargets(folderName)
 
 	local list = {}
 	for _, child in ipairs(targetFolder:GetChildren()) do
-		if getTargetPivot(child) then
+		if getTargetPosition(child) then
 			table.insert(list, child)
 		end
 	end
 	return list
+end
+
+local function clearVelocityAndKeepUpright(character, root, humanoid)
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.AssemblyLinearVelocity = Vector3.zero
+			part.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	if humanoid then
+		humanoid.Sit = false
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+		humanoid:ChangeState(Enum.HumanoidStateType.Running)
+	end
+end
+
+local function teleportUprightToPos(character, pos)
+	local root = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not root then
+		return
+	end
+
+	local uprightCF = CFrame.new(pos)
+	character:PivotTo(uprightCF)
+	root.CFrame = uprightCF
+
+	clearVelocityAndKeepUpright(character, root, humanoid)
 end
 
 -- Modern Draggable Yardimci
@@ -395,8 +428,8 @@ local carToWhBtn = createActionButton("April Fools -> Warehouse", 60, Color3.fro
 local charToWhBtn = createActionButton("Karakter -> Warehouse", 95, Color3.fromRGB(56, 165, 102))
 local charToTrainBtn = createActionButton("Karakter -> Train Station", 130, Color3.fromRGB(196, 118, 34))
 
--- Bolum 2: Auto Ore Farm (0.5s)
-createSectionTitle("Oto Maden TP (0.5s)", 168)
+-- Bolum 2: Auto Ore Farm (0.5s, Dik Durus)
+createSectionTitle("Oto Maden TP (0.5s - Dik)", 168)
 local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP", 186, Color3.fromRGB(218, 168, 32))
 local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP", 225, Color3.fromRGB(56, 178, 224))
 
@@ -413,7 +446,7 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 	loopTokens[key] = loopTokens[key] + 1
 	local myToken = loopTokens[key]
 	setVisualFn(true)
-	setStatus(labelName .. " aktif (0.5s)", false)
+	setStatus(labelName .. " aktif (0.5s - dik)", false)
 
 	local function isActive()
 		return screenGui.Parent ~= nil and loopStates[key] and loopTokens[key] == myToken
@@ -434,13 +467,10 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 						break
 					end
 
-					if target and target.Parent then
-						local character = player.Character
-						local root = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
-						local pivot = getTargetPivot(target)
-						if character and root and pivot then
-							character:PivotTo(pivot)
-						end
+					local character = player.Character
+					local pos = target and target.Parent and getTargetPosition(target)
+					if character and pos then
+						teleportUprightToPos(character, pos)
 					end
 
 					local elapsed = 0
