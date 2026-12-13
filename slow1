@@ -7,6 +7,8 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 local INTERVAL = 0.5
 local GUI_NAME = "TycoonWarehouseGui"
+local FULL_SIZE = UDim2.new(0, 276, 0, 393)
+local MIN_SIZE = UDim2.new(0, 276, 0, 38)
 
 -- Her execute'ta eski GUI ve calisan donguleri temizle
 for _, gui in ipairs(playerGui:GetChildren()) do
@@ -18,10 +20,14 @@ end
 local loopTokens = {
 	Gold = 0,
 	Diamond = 0,
+	CrystalTix = 0,
+	GoldPiece = 0,
 }
 local loopStates = {
 	Gold = false,
 	Diamond = false,
+	CrystalTix = false,
+	GoldPiece = false,
 }
 
 local WAREHOUSE_CFRAMES = {
@@ -245,8 +251,8 @@ screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 276, 0, 314)
-mainFrame.Position = UDim2.new(0.03, 0, 0.25, 0)
+mainFrame.Size = FULL_SIZE
+mainFrame.Position = UDim2.new(0.03, 0, 0.2, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
@@ -432,6 +438,8 @@ local charToTrainBtn = createActionButton("Karakter -> Train Station", 130, Colo
 createSectionTitle("Oto Maden TP (0.5s - Dik)", 168)
 local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP", 186, Color3.fromRGB(218, 168, 32))
 local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP", 225, Color3.fromRGB(56, 178, 224))
+local crystalTixToggleBtn, setCrystalTixVisual = createToggleRow("CrystalTix TP", 264, Color3.fromRGB(162, 85, 225))
+local goldPieceToggleBtn, setGoldPieceVisual = createToggleRow("Gold Piece TP", 303, Color3.fromRGB(235, 145, 38))
 
 -- Ortak Ore Loop Fonksiyonu
 local function stopOreLoop(key, setVisualFn, labelName)
@@ -557,17 +565,35 @@ diamondToggleBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
+crystalTixToggleBtn.MouseButton1Click:Connect(function()
+	if loopStates.CrystalTix then
+		stopOreLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
+	else
+		startOreLoop("CrystalTix", "CrystalTix", "CrystalTix", setCrystalTixVisual)
+	end
+end)
+
+goldPieceToggleBtn.MouseButton1Click:Connect(function()
+	if loopStates.GoldPiece then
+		stopOreLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
+	else
+		startOreLoop("GoldPiece", "Gold_Piece_Group", "Gold Piece", setGoldPieceVisual)
+	end
+end)
+
 -- Kucult ve Kapat
 local minimized = false
 minimizeBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	body.Visible = not minimized
 	minimizeBtn.Text = minimized and "+" or "-"
-	mainFrame.Size = minimized and UDim2.new(0, 276, 0, 38) or UDim2.new(0, 276, 0, 314)
+	mainFrame.Size = minimized and MIN_SIZE or FULL_SIZE
 end)
 
 closeBtn.MouseButton1Click:Connect(function()
 	stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
 	stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
+	stopOreLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
+	stopOreLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
 	screenGui:Destroy()
 end)
