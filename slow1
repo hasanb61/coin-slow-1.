@@ -9,6 +9,8 @@ local LOOP_INTERVAL = 0.5
 local GRAB_COUNT = 3
 local GRAB_STEP_DELAY = 0.25
 local POSITION_TOLERANCE = 2.5 -- Ayni koordinat sayilacak mesafe (stud)
+local CRAFT_CLICK_DELAY = 0.08
+local CRAFT_MAX_DISTANCE = 32
 local GUI_NAME = "TycoonWarehouseGui"
 local FULL_SIZE = UDim2.new(0, 286, 0, 276)
 local MIN_SIZE = UDim2.new(0, 286, 0, 38)
@@ -25,12 +27,14 @@ local loopTokens = {
 	Diamond = 0,
 	CrystalTix = 0,
 	GoldPiece = 0,
+	Craft = 0,
 }
 local loopStates = {
 	Gold = false,
 	Diamond = false,
 	CrystalTix = false,
 	GoldPiece = false,
+	Craft = false,
 }
 local quickGrabToken = 0
 
@@ -152,6 +156,110 @@ local function getTrainStationTargetCF()
 	end
 
 	return cf, wf.Name
+end
+
+local function getRootPosition()
+	local char = player.Character
+	local root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+	return root and root.Position or nil
+end
+
+local function getPartOrModelPosition(inst)
+	if not inst then
+		return nil
+	end
+	if inst:IsA("BasePart") then
+		return inst.Position
+	elseif inst:IsA("Model") then
+		return inst:GetPivot().Position
+	end
+	return nil
+end
+
+local function isInsideCraftingSlot1(detector, rootLimit)
+	local foundSlot1 = false
+	local foundSlots = false
+	local foundCrafting = false
+
+	local current = detector.Parent
+	while current and current ~= Workspace do
+		if rootLimit and current == rootLimit then
+			break
+		end
+		if current.Name == "1" and not foundSlot1 then
+			foundSlot1 = true
+		elseif foundSlot1 and current.Name == "Slots" and not foundSlots then
+			foundSlots = true
+		elseif foundSlots and current.Name == "ItemsCrafting" and not foundCrafting then
+			foundCrafting = true
+			break
+		end
+		current = current.Parent
+	end
+
+	return foundSlot1 and foundSlots and foundCrafting
+end
+
+local function findBestDetectorInScope(scopeRoot)
+	if not scopeRoot then
+		return nil
+	end
+
+	local rootPos = getRootPosition()
+	local bestDetector = nil
+	local bestDist = math.huge
+
+	for _, desc in ipairs(scopeRoot:GetDescendants()) do
+		if desc:IsA("ClickDetector") and isInsideCraftingSlot1(desc, scopeRoot) then
+			local targetPos = getPartOrModelPosition(desc.Parent)
+				or (desc.Parent and getPartOrModelPosition(desc.Parent.Parent))
+			local dist = (rootPos and targetPos) and (rootPos - targetPos).Magnitude or 0
+			if dist < bestDist then
+				bestDist = dist
+				bestDetector = desc
+			end
+		end
+	end
+
+	return bestDetector
+end
+
+local function findCraftingClickDetector()
+	local myWarehouse = getMyWarehouse()
+	if myWarehouse then
+		local purchased = myWarehouse:FindFirstChild("PurchasedObjects")
+		local det = findBestDetectorInScope(purchased or myWarehouse)
+		if det then
+			return det
+		end
+	end
+
+	return findBestDetectorInScope(Workspace)
+end
+
+local function triggerClickDetector(detector)
+	if not detector or not detector.Parent then
+		return false
+	end
+
+	local maxAct = detector.MaxActivationDistance or CRAFT_MAX_DISTANCE
+	local rootPos = getRootPosition()
+	local partPos = getPartOrModelPosition(detector.Parent)
+	if rootPos and partPos and (rootPos - partPos).Magnitude > math.max(maxAct, CRAFT_MAX_DISTANCE) then
+		return false
+	end
+
+	if typeof(fireclickdetector) == "function" then
+		local ok = pcall(fireclickdetector, detector)
+		if ok then
+			return true
+		end
+	end
+
+	local okSignal = pcall(function()
+		detector.MouseClick:Fire(player)
+	end)
+	return okSignal
 end
 
 local function getTargetPosition(obj)
@@ -420,7 +528,7 @@ oresPage.BackgroundTransparency = 1
 oresPage.BorderSizePixel = 0
 oresPage.ScrollBarThickness = 4
 oresPage.ScrollBarImageColor3 = Color3.fromRGB(70, 80, 100)
-oresPage.CanvasSize = UDim2.new(0, 0, 0, 266)
+oresPage.CanvasSize = UDim2.new(0, 0, 0, 305)
 oresPage.Visible = false
 oresPage.Parent = body
 
@@ -549,13 +657,14 @@ local function createToggleRow(labelText, yPos, accentColor)
 	return toggleBtn, refreshVisual
 end
 
--- Madenler Sekmesi
+-- Madenler & Craft Sekmesi
 local tixiumGrabBtn = createGrabRow("Tixium (3 Yeni)", "Tixium Al", 2, Color3.fromRGB(130, 78, 218))
 local uraniumGrabBtn = createGrabRow("Uranium (3 Yeni)", "Uranium Al", 41, Color3.fromRGB(58, 178, 92))
 local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP (0.5s)", 84, Color3.fromRGB(218, 168, 32))
 local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP (0.5s)", 123, Color3.fromRGB(56, 178, 224))
 local crystalTixToggleBtn, setCrystalTixVisual = createToggleRow("CrystalTix TP (0.5s)", 162, Color3.fromRGB(162, 85, 225))
 local goldPieceToggleBtn, setGoldPieceVisual = createToggleRow("Gold Piece TP (0.5s)", 201, Color3.fromRGB(235, 145, 38))
+local craftToggleBtn, setCraftVisual = createToggleRow("Auto Craft Slot 1", 240, Color3.fromRGB(72, 185, 130))
 
 -- Daha once alinmamis 3 yeni hedefe isinlanip orada durma fonksiyonu
 local function grabNewOres(folderName, memoryKey, labelName, amount)
@@ -623,8 +732,8 @@ local function grabNewOres(folderName, memoryKey, labelName, amount)
 	end)
 end
 
--- Ortak Ore Loop Fonksiyonu
-local function stopOreLoop(key, setVisualFn, labelName)
+-- Ortak Loop Yardimcilari
+local function stopLoop(key, setVisualFn, labelName)
 	loopStates[key] = false
 	loopTokens[key] = loopTokens[key] + 1
 	setVisualFn(false)
@@ -674,6 +783,39 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 		if loopTokens[key] == myToken then
 			loopStates[key] = false
 			setVisualFn(false)
+		end
+	end)
+end
+
+local function startCraftLoop()
+	loopStates.Craft = true
+	loopTokens.Craft = loopTokens.Craft + 1
+	local myToken = loopTokens.Craft
+	setCraftVisual(true)
+	setStatus("Auto Craft Slot 1 aktif", false)
+
+	local function isActive()
+		return screenGui.Parent ~= nil and loopStates.Craft and loopTokens.Craft == myToken
+	end
+
+	task.spawn(function()
+		while isActive() do
+			local detector = findCraftingClickDetector()
+			if detector then
+				triggerClickDetector(detector)
+			else
+				setStatus("Craft Slot 1 bulunamadi!", true)
+			end
+
+			local elapsed = 0
+			while elapsed < CRAFT_CLICK_DELAY and isActive() do
+				elapsed += task.wait(math.min(0.02, CRAFT_CLICK_DELAY - elapsed))
+			end
+		end
+
+		if loopTokens.Craft == myToken then
+			loopStates.Craft = false
+			setCraftVisual(false)
 		end
 	end)
 end
@@ -731,7 +873,7 @@ charToTrainBtn.MouseButton1Click:Connect(function()
 	setStatus("Karakter -> Train (" .. info .. ")", false)
 end)
 
--- Maden Butonlari
+-- Maden & Craft Butonlari
 tixiumGrabBtn.MouseButton1Click:Connect(function()
 	grabNewOres("Tixium", "Tixium", "Tixium", GRAB_COUNT)
 end)
@@ -742,7 +884,7 @@ end)
 
 goldToggleBtn.MouseButton1Click:Connect(function()
 	if loopStates.Gold then
-		stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
+		stopLoop("Gold", setGoldVisual, "GoldBlocks")
 	else
 		startOreLoop("Gold", "GoldBlocks", "GoldBlocks", setGoldVisual)
 	end
@@ -750,7 +892,7 @@ end)
 
 diamondToggleBtn.MouseButton1Click:Connect(function()
 	if loopStates.Diamond then
-		stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
+		stopLoop("Diamond", setDiamondVisual, "Diamonds")
 	else
 		startOreLoop("Diamond", "Diamonds", "Diamonds", setDiamondVisual)
 	end
@@ -758,7 +900,7 @@ end)
 
 crystalTixToggleBtn.MouseButton1Click:Connect(function()
 	if loopStates.CrystalTix then
-		stopOreLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
+		stopLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
 	else
 		startOreLoop("CrystalTix", "CrystalTix", "CrystalTix", setCrystalTixVisual)
 	end
@@ -766,9 +908,17 @@ end)
 
 goldPieceToggleBtn.MouseButton1Click:Connect(function()
 	if loopStates.GoldPiece then
-		stopOreLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
+		stopLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
 	else
 		startOreLoop("GoldPiece", "Gold_Piece_Group", "Gold Piece", setGoldPieceVisual)
+	end
+end)
+
+craftToggleBtn.MouseButton1Click:Connect(function()
+	if loopStates.Craft then
+		stopLoop("Craft", setCraftVisual, "Auto Craft Slot 1")
+	else
+		startCraftLoop()
 	end
 end)
 
@@ -783,9 +933,10 @@ end)
 
 closeBtn.MouseButton1Click:Connect(function()
 	quickGrabToken += 1
-	stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
-	stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
-	stopOreLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
-	stopOreLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
+	stopLoop("Gold", setGoldVisual, "GoldBlocks")
+	stopLoop("Diamond", setDiamondVisual, "Diamonds")
+	stopLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
+	stopLoop("GoldPiece", setGoldPieceVisual, "Gold Piece")
+	stopLoop("Craft", setCraftVisual, "Auto Craft Slot 1")
 	screenGui:Destroy()
 end)
