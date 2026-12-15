@@ -5,12 +5,15 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local INTERVAL = 0.5
+local LOOP_INTERVAL = 0.5
+local GRAB_COUNT = 3
+local GRAB_STEP_DELAY = 0.25
+local POSITION_TOLERANCE = 2.5 -- Ayni koordinat sayilacak mesafe (stud)
 local GUI_NAME = "TycoonWarehouseGui"
-local FULL_SIZE = UDim2.new(0, 276, 0, 393)
-local MIN_SIZE = UDim2.new(0, 276, 0, 38)
+local FULL_SIZE = UDim2.new(0, 286, 0, 276)
+local MIN_SIZE = UDim2.new(0, 286, 0, 38)
 
--- Her execute'ta eski GUI ve calisan donguleri temizle
+-- Her execute'ta eski GUI'leri temizle
 for _, gui in ipairs(playerGui:GetChildren()) do
 	if gui.Name == GUI_NAME then
 		gui:Destroy()
@@ -28,6 +31,13 @@ local loopStates = {
 	Diamond = false,
 	CrystalTix = false,
 	GoldPiece = false,
+}
+local quickGrabToken = 0
+
+-- Daha once gidilen koordinatlari tutan hafiza
+local visitedGrabPositions = {
+	Tixium = {},
+	Uranium = {},
 }
 
 local WAREHOUSE_CFRAMES = {
@@ -119,12 +129,12 @@ end
 local function getWarehouseTargetCF()
 	local wh = getMyWarehouse()
 	if not wh then
-		return nil, "Hata: Warehouse bulunamadi!"
+		return nil, "Warehouse bulunamadi!"
 	end
 
 	local cf = WAREHOUSE_CFRAMES[wh.Name]
 	if not cf then
-		return nil, "Hata: " .. wh.Name .. " CFrame yok!"
+		return nil, wh.Name .. " CFrame yok!"
 	end
 
 	return cf, wh.Name
@@ -133,12 +143,12 @@ end
 local function getTrainStationTargetCF()
 	local wf = getMyWarehouseFactory()
 	if not wf then
-		return nil, "Hata: WarehouseFactory bulunamadi!"
+		return nil, "WarehouseFactory bulunamadi!"
 	end
 
 	local cf = TRAIN_STATION_CFRAMES[wf.Name]
 	if not cf then
-		return nil, "Hata: " .. wf.Name .. " CFrame yok!"
+		return nil, wf.Name .. " CFrame yok!"
 	end
 
 	return cf, wf.Name
@@ -168,6 +178,21 @@ local function getOreTargets(folderName)
 		end
 	end
 	return list
+end
+
+local function isPositionVisited(pos, visitedList)
+	for _, oldPos in ipairs(visitedList) do
+		if (pos - oldPos).Magnitude <= POSITION_TOLERANCE then
+			return true
+		end
+	end
+	return false
+end
+
+local function recordVisitedPosition(pos, visitedList)
+	if not isPositionVisited(pos, visitedList) then
+		table.insert(visitedList, pos)
+	end
 end
 
 local function clearVelocityAndKeepUpright(character, root, humanoid)
@@ -204,7 +229,7 @@ local function teleportUprightToPos(character, pos)
 	clearVelocityAndKeepUpright(character, root, humanoid)
 end
 
--- Modern Draggable Yardimci
+-- Draggable Yardimci
 local function makeDraggable(frame, handle)
 	local dragging = false
 	local dragInput, dragStart, startPos
@@ -252,47 +277,40 @@ screenGui.Parent = playerGui
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Size = FULL_SIZE
-mainFrame.Position = UDim2.new(0.03, 0, 0.2, 0)
-mainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+mainFrame.Position = UDim2.new(0.03, 0, 0.22, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
 mainFrame.Parent = screenGui
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 12)
-mainCorner.Parent = mainFrame
-
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
 local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = Color3.fromRGB(48, 54, 68)
+mainStroke.Color = Color3.fromRGB(45, 52, 68)
 mainStroke.Thickness = 1
 mainStroke.Parent = mainFrame
 
 -- Header
 local header = Instance.new("Frame")
-header.Name = "Header"
 header.Size = UDim2.new(1, 0, 0, 38)
-header.BackgroundColor3 = Color3.fromRGB(24, 27, 35)
+header.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
 header.BorderSizePixel = 0
 header.Parent = mainFrame
-
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 12)
-headerCorner.Parent = header
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
 
 local headerFix = Instance.new("Frame")
 headerFix.Size = UDim2.new(1, 0, 0, 12)
 headerFix.Position = UDim2.new(0, 0, 1, -12)
-headerFix.BackgroundColor3 = Color3.fromRGB(24, 27, 35)
+headerFix.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
 headerFix.BorderSizePixel = 0
 headerFix.Parent = header
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -80, 1, 0)
+titleLabel.Size = UDim2.new(1, -82, 1, 0)
 titleLabel.Position = UDim2.new(0, 12, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "TYCOON & ORE HUB"
+titleLabel.Text = "TYCOON HUB"
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
+titleLabel.TextColor3 = Color3.fromRGB(238, 242, 252)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
 titleLabel.Parent = header
@@ -300,9 +318,9 @@ titleLabel.Parent = header
 local minimizeBtn = Instance.new("TextButton")
 minimizeBtn.Size = UDim2.new(0, 26, 0, 24)
 minimizeBtn.Position = UDim2.new(1, -60, 0.5, -12)
-minimizeBtn.BackgroundColor3 = Color3.fromRGB(38, 43, 55)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(36, 41, 54)
 minimizeBtn.Text = "-"
-minimizeBtn.TextColor3 = Color3.fromRGB(220, 225, 235)
+minimizeBtn.TextColor3 = Color3.fromRGB(220, 226, 238)
 minimizeBtn.Font = Enum.Font.GothamBold
 minimizeBtn.TextSize = 14
 minimizeBtn.Parent = header
@@ -311,7 +329,7 @@ Instance.new("UICorner", minimizeBtn).CornerRadius = UDim.new(0, 6)
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 26, 0, 24)
 closeBtn.Position = UDim2.new(1, -30, 0.5, -12)
-closeBtn.BackgroundColor3 = Color3.fromRGB(165, 45, 55)
+closeBtn.BackgroundColor3 = Color3.fromRGB(168, 46, 56)
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 closeBtn.Font = Enum.Font.GothamBold
@@ -323,19 +341,19 @@ makeDraggable(mainFrame, header)
 
 -- Body
 local body = Instance.new("Frame")
-body.Name = "Body"
 body.Size = UDim2.new(1, 0, 1, -38)
 body.Position = UDim2.new(0, 0, 0, 38)
 body.BackgroundTransparency = 1
 body.Parent = mainFrame
 
-local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, -20, 0, 28)
-statusCard.Position = UDim2.new(0, 10, 0, 8)
-statusCard.BackgroundColor3 = Color3.fromRGB(26, 30, 39)
-statusCard.BorderSizePixel = 0
-statusCard.Parent = body
-Instance.new("UICorner", statusCard).CornerRadius = UDim.new(0, 7)
+-- Durum Cubugu
+local statusBar = Instance.new("Frame")
+statusBar.Size = UDim2.new(1, -16, 0, 26)
+statusBar.Position = UDim2.new(0, 8, 0, 6)
+statusBar.BackgroundColor3 = Color3.fromRGB(24, 28, 37)
+statusBar.BorderSizePixel = 0
+statusBar.Parent = body
+Instance.new("UICorner", statusBar).CornerRadius = UDim.new(0, 7)
 
 local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -12, 1, 0)
@@ -346,48 +364,111 @@ statusLabel.TextColor3 = Color3.fromRGB(145, 225, 165)
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.TextSize = 11
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-statusLabel.Parent = statusCard
+statusLabel.Parent = statusBar
 
 local function setStatus(text, isError)
 	statusLabel.Text = "Durum: " .. text
 	statusLabel.TextColor3 = isError and Color3.fromRGB(255, 115, 115) or Color3.fromRGB(145, 225, 165)
 end
 
-local function createSectionTitle(text, yPos)
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -20, 0, 16)
-	lbl.Position = UDim2.new(0, 10, 0, yPos)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = string.upper(text)
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = Color3.fromRGB(130, 140, 160)
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 10
-	lbl.Parent = body
+-- Sekme Bar
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -16, 0, 28)
+tabBar.Position = UDim2.new(0, 8, 0, 36)
+tabBar.BackgroundColor3 = Color3.fromRGB(22, 25, 34)
+tabBar.BorderSizePixel = 0
+tabBar.Parent = body
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 8)
+
+local tpTabBtn = Instance.new("TextButton")
+tpTabBtn.Size = UDim2.new(0.5, -4, 1, -4)
+tpTabBtn.Position = UDim2.new(0, 2, 0, 2)
+tpTabBtn.BackgroundColor3 = Color3.fromRGB(48, 124, 214)
+tpTabBtn.BorderSizePixel = 0
+tpTabBtn.Text = "TP"
+tpTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tpTabBtn.Font = Enum.Font.GothamBold
+tpTabBtn.TextSize = 11
+tpTabBtn.Parent = tabBar
+Instance.new("UICorner", tpTabBtn).CornerRadius = UDim.new(0, 6)
+
+local oresTabBtn = Instance.new("TextButton")
+oresTabBtn.Size = UDim2.new(0.5, -4, 1, -4)
+oresTabBtn.Position = UDim2.new(0.5, 2, 0, 2)
+oresTabBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 45)
+oresTabBtn.BorderSizePixel = 0
+oresTabBtn.Text = "Madenler"
+oresTabBtn.TextColor3 = Color3.fromRGB(185, 192, 206)
+oresTabBtn.Font = Enum.Font.GothamBold
+oresTabBtn.TextSize = 11
+oresTabBtn.Parent = tabBar
+Instance.new("UICorner", oresTabBtn).CornerRadius = UDim.new(0, 6)
+
+-- Sekme 1: TP
+local tpPage = Instance.new("Frame")
+tpPage.Size = UDim2.new(1, 0, 1, -70)
+tpPage.Position = UDim2.new(0, 0, 0, 70)
+tpPage.BackgroundTransparency = 1
+tpPage.Visible = true
+tpPage.Parent = body
+
+-- Sekme 2: Madenler
+local oresPage = Instance.new("ScrollingFrame")
+oresPage.Size = UDim2.new(1, -16, 1, -74)
+oresPage.Position = UDim2.new(0, 8, 0, 70)
+oresPage.BackgroundTransparency = 1
+oresPage.BorderSizePixel = 0
+oresPage.ScrollBarThickness = 4
+oresPage.ScrollBarImageColor3 = Color3.fromRGB(70, 80, 100)
+oresPage.CanvasSize = UDim2.new(0, 0, 0, 266)
+oresPage.Visible = false
+oresPage.Parent = body
+
+local function switchTab(tabName)
+	local isTp = tabName == "TP"
+	tpPage.Visible = isTp
+	oresPage.Visible = not isTp
+
+	tpTabBtn.BackgroundColor3 = isTp and Color3.fromRGB(48, 124, 214) or Color3.fromRGB(30, 34, 45)
+	tpTabBtn.TextColor3 = isTp and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 192, 206)
+
+	oresTabBtn.BackgroundColor3 = (not isTp) and Color3.fromRGB(48, 124, 214) or Color3.fromRGB(30, 34, 45)
+	oresTabBtn.TextColor3 = (not isTp) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 192, 206)
 end
 
-local function createActionButton(text, yPos, color)
+tpTabBtn.MouseButton1Click:Connect(function()
+	switchTab("TP")
+end)
+oresTabBtn.MouseButton1Click:Connect(function()
+	switchTab("Madenler")
+end)
+
+local function createTpButton(text, yPos, color)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -20, 0, 30)
-	btn.Position = UDim2.new(0, 10, 0, yPos)
+	btn.Size = UDim2.new(1, -16, 0, 34)
+	btn.Position = UDim2.new(0, 8, 0, yPos)
 	btn.BackgroundColor3 = color
 	btn.BorderSizePixel = 0
 	btn.Text = text
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	btn.Font = Enum.Font.GothamSemibold
 	btn.TextSize = 12
-	btn.Parent = body
+	btn.Parent = tpPage
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
 	return btn
 end
 
-local function createToggleRow(labelText, yPos, accentColor)
+local carToWhBtn = createTpButton("April Fools -> Warehouse", 4, Color3.fromRGB(46, 128, 218))
+local charToWhBtn = createTpButton("Karakter -> Warehouse", 44, Color3.fromRGB(56, 165, 102))
+local charToTrainBtn = createTpButton("Karakter -> Train Station", 84, Color3.fromRGB(196, 118, 34))
+
+local function createGrabRow(labelText, btnText, yPos, color)
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -20, 0, 34)
-	row.Position = UDim2.new(0, 10, 0, yPos)
-	row.BackgroundColor3 = Color3.fromRGB(25, 28, 36)
+	row.Size = UDim2.new(1, -6, 0, 34)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
 	row.BorderSizePixel = 0
-	row.Parent = body
+	row.Parent = oresPage
 	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
 
 	local stroke = Instance.new("UIStroke")
@@ -401,14 +482,54 @@ local function createToggleRow(labelText, yPos, accentColor)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = Color3.fromRGB(230, 235, 245)
+	lbl.TextColor3 = Color3.fromRGB(232, 236, 246)
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextSize = 12
+	lbl.Parent = row
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 76, 0, 24)
+	btn.Position = UDim2.new(1, -82, 0.5, -12)
+	btn.BackgroundColor3 = color
+	btn.BorderSizePixel = 0
+	btn.Text = btnText
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.Parent = row
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	return btn
+end
+
+local function createToggleRow(labelText, yPos, accentColor)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -6, 0, 34)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
+	row.BorderSizePixel = 0
+	row.Parent = oresPage
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(42, 47, 58)
+	stroke.Thickness = 1
+	stroke.Parent = row
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -92, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextColor3 = Color3.fromRGB(232, 236, 246)
 	lbl.Font = Enum.Font.GothamSemibold
 	lbl.TextSize = 12
 	lbl.Parent = row
 
 	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Size = UDim2.new(0, 72, 0, 24)
-	toggleBtn.Position = UDim2.new(1, -80, 0.5, -12)
+	toggleBtn.Size = UDim2.new(0, 76, 0, 24)
+	toggleBtn.Position = UDim2.new(1, -82, 0.5, -12)
 	toggleBtn.BackgroundColor3 = Color3.fromRGB(52, 56, 68)
 	toggleBtn.BorderSizePixel = 0
 	toggleBtn.Text = "KAPALI"
@@ -428,18 +549,79 @@ local function createToggleRow(labelText, yPos, accentColor)
 	return toggleBtn, refreshVisual
 end
 
--- Bolum 1: Teleport
-createSectionTitle("Isinlanma", 42)
-local carToWhBtn = createActionButton("April Fools -> Warehouse", 60, Color3.fromRGB(46, 128, 218))
-local charToWhBtn = createActionButton("Karakter -> Warehouse", 95, Color3.fromRGB(56, 165, 102))
-local charToTrainBtn = createActionButton("Karakter -> Train Station", 130, Color3.fromRGB(196, 118, 34))
+-- Madenler Sekmesi
+local tixiumGrabBtn = createGrabRow("Tixium (3 Yeni)", "Tixium Al", 2, Color3.fromRGB(130, 78, 218))
+local uraniumGrabBtn = createGrabRow("Uranium (3 Yeni)", "Uranium Al", 41, Color3.fromRGB(58, 178, 92))
+local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP (0.5s)", 84, Color3.fromRGB(218, 168, 32))
+local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP (0.5s)", 123, Color3.fromRGB(56, 178, 224))
+local crystalTixToggleBtn, setCrystalTixVisual = createToggleRow("CrystalTix TP (0.5s)", 162, Color3.fromRGB(162, 85, 225))
+local goldPieceToggleBtn, setGoldPieceVisual = createToggleRow("Gold Piece TP (0.5s)", 201, Color3.fromRGB(235, 145, 38))
 
--- Bolum 2: Auto Ore Farm (0.5s, Dik Durus)
-createSectionTitle("Oto Maden TP (0.5s - Dik)", 168)
-local goldToggleBtn, setGoldVisual = createToggleRow("GoldBlocks TP", 186, Color3.fromRGB(218, 168, 32))
-local diamondToggleBtn, setDiamondVisual = createToggleRow("Diamonds TP", 225, Color3.fromRGB(56, 178, 224))
-local crystalTixToggleBtn, setCrystalTixVisual = createToggleRow("CrystalTix TP", 264, Color3.fromRGB(162, 85, 225))
-local goldPieceToggleBtn, setGoldPieceVisual = createToggleRow("Gold Piece TP", 303, Color3.fromRGB(235, 145, 38))
+-- Daha once alinmamis 3 yeni hedefe isinlanip orada durma fonksiyonu
+local function grabNewOres(folderName, memoryKey, labelName, amount)
+	quickGrabToken += 1
+	local myToken = quickGrabToken
+
+	task.spawn(function()
+		local allTargets = getOreTargets(folderName)
+		if #allTargets == 0 then
+			setStatus(labelName .. " bulunamadi!", true)
+			return
+		end
+
+		local visitedList = visitedGrabPositions[memoryKey]
+		local freshTargets = {}
+
+		for _, target in ipairs(allTargets) do
+			local pos = target and target.Parent and getTargetPosition(target)
+			if pos and not isPositionVisited(pos, visitedList) then
+				table.insert(freshTargets, { obj = target, pos = pos })
+			end
+		end
+
+		local resetDone = false
+		if #freshTargets == 0 then
+			table.clear(visitedList)
+			resetDone = true
+			for _, target in ipairs(allTargets) do
+				local pos = target and target.Parent and getTargetPosition(target)
+				if pos then
+					table.insert(freshTargets, { obj = target, pos = pos })
+				end
+			end
+		end
+
+		local count = math.min(amount, #freshTargets)
+		local visitedCount = 0
+
+		for i = 1, count do
+			if myToken ~= quickGrabToken or screenGui.Parent == nil then
+				return
+			end
+
+			local entry = freshTargets[i]
+			local target = entry.obj
+			local pos = target and target.Parent and getTargetPosition(target) or entry.pos
+			local character = player.Character
+
+			if character and pos then
+				teleportUprightToPos(character, pos)
+				recordVisitedPosition(pos, visitedList)
+				visitedCount += 1
+			end
+
+			if i < count then
+				task.wait(GRAB_STEP_DELAY)
+			end
+		end
+
+		if resetDone then
+			setStatus(labelName .. ": tur sifirlandi (" .. visitedCount .. " yeni)", false)
+		else
+			setStatus(labelName .. ": " .. visitedCount .. " yeni yer alindi", false)
+		end
+	end)
+end
 
 -- Ortak Ore Loop Fonksiyonu
 local function stopOreLoop(key, setVisualFn, labelName)
@@ -454,7 +636,7 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 	loopTokens[key] = loopTokens[key] + 1
 	local myToken = loopTokens[key]
 	setVisualFn(true)
-	setStatus(labelName .. " aktif (0.5s - dik)", false)
+	setStatus(labelName .. " aktif (0.5s)", false)
 
 	local function isActive()
 		return screenGui.Parent ~= nil and loopStates[key] and loopTokens[key] == myToken
@@ -466,8 +648,8 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 			if #targets == 0 then
 				setStatus(labelName .. ": hedef yok", true)
 				local elapsed = 0
-				while elapsed < INTERVAL and isActive() do
-					elapsed += task.wait(math.min(0.05, INTERVAL - elapsed))
+				while elapsed < LOOP_INTERVAL and isActive() do
+					elapsed += task.wait(math.min(0.05, LOOP_INTERVAL - elapsed))
 				end
 			else
 				for _, target in ipairs(targets) do
@@ -482,8 +664,8 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 					end
 
 					local elapsed = 0
-					while elapsed < INTERVAL and isActive() do
-						elapsed += task.wait(math.min(0.05, INTERVAL - elapsed))
+					while elapsed < LOOP_INTERVAL and isActive() do
+						elapsed += task.wait(math.min(0.05, LOOP_INTERVAL - elapsed))
 					end
 				end
 			end
@@ -496,7 +678,7 @@ local function startOreLoop(key, folderName, labelName, setVisualFn)
 	end)
 end
 
--- Buton Baglantilari
+-- TP Butonlari
 carToWhBtn.MouseButton1Click:Connect(function()
 	local targetCF, info = getWarehouseTargetCF()
 	if not targetCF then
@@ -549,6 +731,15 @@ charToTrainBtn.MouseButton1Click:Connect(function()
 	setStatus("Karakter -> Train (" .. info .. ")", false)
 end)
 
+-- Maden Butonlari
+tixiumGrabBtn.MouseButton1Click:Connect(function()
+	grabNewOres("Tixium", "Tixium", "Tixium", GRAB_COUNT)
+end)
+
+uraniumGrabBtn.MouseButton1Click:Connect(function()
+	grabNewOres("Uranium", "Uranium", "Uranium", GRAB_COUNT)
+end)
+
 goldToggleBtn.MouseButton1Click:Connect(function()
 	if loopStates.Gold then
 		stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
@@ -591,6 +782,7 @@ minimizeBtn.MouseButton1Click:Connect(function()
 end)
 
 closeBtn.MouseButton1Click:Connect(function()
+	quickGrabToken += 1
 	stopOreLoop("Gold", setGoldVisual, "GoldBlocks")
 	stopOreLoop("Diamond", setDiamondVisual, "Diamonds")
 	stopOreLoop("CrystalTix", setCrystalTixVisual, "CrystalTix")
