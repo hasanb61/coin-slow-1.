@@ -8,12 +8,14 @@ local playerGui = player:WaitForChild("PlayerGui")
 local LOOP_INTERVAL = 0.5
 local GRAB_COUNT = 3
 local GRAB_STEP_DELAY = 0.25
-local POSITION_TOLERANCE = 2.5 -- Ayni koordinat sayilacak mesafe (stud)
-local CRAFT_CLICK_DELAY = 0.08
+local POSITION_TOLERANCE = 2.5
+local CRAFT_CLICK_DELAY = 0.22
+local CRAFT_STALL_TICKS = 12
+local CRAFT_STALL_WAIT = 1.5
 local CRAFT_MAX_DISTANCE = 32
 local GUI_NAME = "TycoonWarehouseGui"
-local FULL_SIZE = UDim2.new(0, 286, 0, 276)
-local MIN_SIZE = UDim2.new(0, 286, 0, 38)
+local FULL_SIZE = UDim2.new(0, 294, 0, 286)
+local MIN_SIZE = UDim2.new(0, 294, 0, 38)
 
 -- Her execute'ta eski GUI'leri temizle
 for _, gui in ipairs(playerGui:GetChildren()) do
@@ -38,7 +40,6 @@ local loopStates = {
 }
 local quickGrabToken = 0
 
--- Daha once gidilen koordinatlari tutan hafiza
 local visitedGrabPositions = {
 	Tixium = {},
 	Uranium = {},
@@ -200,6 +201,37 @@ local function isInsideCraftingSlot1(detector, rootLimit)
 	return foundSlot1 and foundSlots and foundCrafting
 end
 
+local function getSlot1Root(detector)
+	local current = detector and detector.Parent
+	while current and current ~= Workspace do
+		if current.Name == "1" and current.Parent and current.Parent.Name == "Slots" then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function getSlot1Snapshot(detector)
+	local slot1 = getSlot1Root(detector)
+	if not slot1 then
+		return ""
+	end
+
+	local parts = {}
+	for _, desc in ipairs(slot1:GetDescendants()) do
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			table.insert(parts, desc.Name .. ":" .. tostring(desc.Text))
+		elseif desc:IsA("ValueBase") then
+			table.insert(parts, desc.Name .. ":" .. tostring(desc.Value))
+		elseif desc:IsA("BasePart") then
+			table.insert(parts, desc.Name .. ":" .. tostring(desc.Transparency) .. ":" .. tostring(desc.Color))
+		end
+	end
+	table.sort(parts)
+	return table.concat(parts, "|")
+end
+
 local function findBestDetectorInScope(scopeRoot)
 	if not scopeRoot then
 		return nil
@@ -286,6 +318,27 @@ local function getOreTargets(folderName)
 		end
 	end
 	return list
+end
+
+local function getMeteorTixTargets()
+	local gameFolder = Workspace:FindFirstChild("Game")
+	local oresFolder = gameFolder and gameFolder:FindFirstChild("Ores")
+	if not oresFolder then
+		return {}
+	end
+
+	local results = {}
+	for _, desc in ipairs(oresFolder:GetDescendants()) do
+		if desc.Name == "MeteorTix" and getPartOrModelPosition(desc) then
+			table.insert(results, desc)
+		end
+	end
+
+	table.sort(results, function(a, b)
+		return a:GetFullName() < b:GetFullName()
+	end)
+
+	return results
 end
 
 local function isPositionVisited(pos, visitedList)
@@ -479,7 +532,7 @@ local function setStatus(text, isError)
 	statusLabel.TextColor3 = isError and Color3.fromRGB(255, 115, 115) or Color3.fromRGB(145, 225, 165)
 end
 
--- Sekme Bar
+-- 3 Sekmeli Bar: TP | Madenler | Meteor
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -16, 0, 28)
 tabBar.Position = UDim2.new(0, 8, 0, 36)
@@ -488,29 +541,24 @@ tabBar.BorderSizePixel = 0
 tabBar.Parent = body
 Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 8)
 
-local tpTabBtn = Instance.new("TextButton")
-tpTabBtn.Size = UDim2.new(0.5, -4, 1, -4)
-tpTabBtn.Position = UDim2.new(0, 2, 0, 2)
-tpTabBtn.BackgroundColor3 = Color3.fromRGB(48, 124, 214)
-tpTabBtn.BorderSizePixel = 0
-tpTabBtn.Text = "TP"
-tpTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-tpTabBtn.Font = Enum.Font.GothamBold
-tpTabBtn.TextSize = 11
-tpTabBtn.Parent = tabBar
-Instance.new("UICorner", tpTabBtn).CornerRadius = UDim.new(0, 6)
+local function createTabButton(text, xScale, xOffset, wScale, wOffset)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(wScale, wOffset, 1, -4)
+	btn.Position = UDim2.new(xScale, xOffset, 0, 2)
+	btn.BackgroundColor3 = Color3.fromRGB(30, 34, 45)
+	btn.BorderSizePixel = 0
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(185, 192, 206)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.Parent = tabBar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	return btn
+end
 
-local oresTabBtn = Instance.new("TextButton")
-oresTabBtn.Size = UDim2.new(0.5, -4, 1, -4)
-oresTabBtn.Position = UDim2.new(0.5, 2, 0, 2)
-oresTabBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 45)
-oresTabBtn.BorderSizePixel = 0
-oresTabBtn.Text = "Madenler"
-oresTabBtn.TextColor3 = Color3.fromRGB(185, 192, 206)
-oresTabBtn.Font = Enum.Font.GothamBold
-oresTabBtn.TextSize = 11
-oresTabBtn.Parent = tabBar
-Instance.new("UICorner", oresTabBtn).CornerRadius = UDim.new(0, 6)
+local tpTabBtn = createTabButton("TP", 0, 2, 1 / 3, -3)
+local oresTabBtn = createTabButton("Madenler", 1 / 3, 1, 1 / 3, -2)
+local meteorTabBtn = createTabButton("Meteor", 2 / 3, 1, 1 / 3, -3)
 
 -- Sekme 1: TP
 local tpPage = Instance.new("Frame")
@@ -532,16 +580,69 @@ oresPage.CanvasSize = UDim2.new(0, 0, 0, 305)
 oresPage.Visible = false
 oresPage.Parent = body
 
+-- Sekme 3: Meteor
+local meteorPage = Instance.new("Frame")
+meteorPage.Size = UDim2.new(1, -16, 1, -74)
+meteorPage.Position = UDim2.new(0, 8, 0, 70)
+meteorPage.BackgroundTransparency = 1
+meteorPage.Visible = false
+meteorPage.Parent = body
+
+local meteorHeaderRow = Instance.new("Frame")
+meteorHeaderRow.Size = UDim2.new(1, 0, 0, 24)
+meteorHeaderRow.Position = UDim2.new(0, 0, 0, 2)
+meteorHeaderRow.BackgroundTransparency = 1
+meteorHeaderRow.Parent = meteorPage
+
+local meteorCountLabel = Instance.new("TextLabel")
+meteorCountLabel.Size = UDim2.new(1, -74, 1, 0)
+meteorCountLabel.Position = UDim2.new(0, 2, 0, 0)
+meteorCountLabel.BackgroundTransparency = 1
+meteorCountLabel.Text = "MeteorTix Hedefleri: 0"
+meteorCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+meteorCountLabel.TextColor3 = Color3.fromRGB(190, 198, 215)
+meteorCountLabel.Font = Enum.Font.GothamSemibold
+meteorCountLabel.TextSize = 11
+meteorCountLabel.Parent = meteorHeaderRow
+
+local meteorRefreshBtn = Instance.new("TextButton")
+meteorRefreshBtn.Size = UDim2.new(0, 70, 1, 0)
+meteorRefreshBtn.Position = UDim2.new(1, -70, 0, 0)
+meteorRefreshBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 68)
+meteorRefreshBtn.BorderSizePixel = 0
+meteorRefreshBtn.Text = "Yenile"
+meteorRefreshBtn.TextColor3 = Color3.fromRGB(235, 240, 250)
+meteorRefreshBtn.Font = Enum.Font.GothamBold
+meteorRefreshBtn.TextSize = 10
+meteorRefreshBtn.Parent = meteorHeaderRow
+Instance.new("UICorner", meteorRefreshBtn).CornerRadius = UDim.new(0, 6)
+
+local meteorListFrame = Instance.new("ScrollingFrame")
+meteorListFrame.Size = UDim2.new(1, 0, 1, -30)
+meteorListFrame.Position = UDim2.new(0, 0, 0, 30)
+meteorListFrame.BackgroundTransparency = 1
+meteorListFrame.BorderSizePixel = 0
+meteorListFrame.ScrollBarThickness = 4
+meteorListFrame.ScrollBarImageColor3 = Color3.fromRGB(70, 80, 100)
+meteorListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+meteorListFrame.Parent = meteorPage
+
 local function switchTab(tabName)
-	local isTp = tabName == "TP"
-	tpPage.Visible = isTp
-	oresPage.Visible = not isTp
+	tpPage.Visible = (tabName == "TP")
+	oresPage.Visible = (tabName == "Madenler")
+	meteorPage.Visible = (tabName == "Meteor")
 
-	tpTabBtn.BackgroundColor3 = isTp and Color3.fromRGB(48, 124, 214) or Color3.fromRGB(30, 34, 45)
-	tpTabBtn.TextColor3 = isTp and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 192, 206)
+	local tabs = {
+		TP = tpTabBtn,
+		Madenler = oresTabBtn,
+		Meteor = meteorTabBtn,
+	}
 
-	oresTabBtn.BackgroundColor3 = (not isTp) and Color3.fromRGB(48, 124, 214) or Color3.fromRGB(30, 34, 45)
-	oresTabBtn.TextColor3 = (not isTp) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 192, 206)
+	for name, btn in pairs(tabs) do
+		local active = (name == tabName)
+		btn.BackgroundColor3 = active and Color3.fromRGB(48, 124, 214) or Color3.fromRGB(30, 34, 45)
+		btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 192, 206)
+	end
 end
 
 tpTabBtn.MouseButton1Click:Connect(function()
@@ -550,6 +651,83 @@ end)
 oresTabBtn.MouseButton1Click:Connect(function()
 	switchTab("Madenler")
 end)
+meteorTabBtn.MouseButton1Click:Connect(function()
+	switchTab("Meteor")
+end)
+
+local function rebuildMeteorButtons()
+	for _, child in ipairs(meteorListFrame:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+
+	local targets = getMeteorTixTargets()
+	meteorCountLabel.Text = "MeteorTix Hedefleri: " .. tostring(#targets)
+
+	if #targets == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Size = UDim2.new(1, -6, 0, 34)
+		emptyLbl.Position = UDim2.new(0, 0, 0, 4)
+		emptyLbl.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
+		emptyLbl.Text = "Ores icinde MeteorTix bulunamadi"
+		emptyLbl.TextColor3 = Color3.fromRGB(170, 178, 195)
+		emptyLbl.Font = Enum.Font.GothamMedium
+		emptyLbl.TextSize = 11
+		emptyLbl.Parent = meteorListFrame
+		Instance.new("UICorner", emptyLbl).CornerRadius = UDim.new(0, 7)
+		meteorListFrame.CanvasSize = UDim2.new(0, 0, 0, 42)
+		return
+	end
+
+	local rowH = 34
+	local gap = 5
+	for idx, targetObj in ipairs(targets) do
+		local yPos = (idx - 1) * (rowH + gap) + 2
+		local folderHint = (targetObj.Parent and targetObj.Parent.Name ~= "Ores") and (" (" .. targetObj.Parent.Name .. ")") or ""
+
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -6, 0, rowH)
+		btn.Position = UDim2.new(0, 0, 0, yPos)
+		btn.BackgroundColor3 = Color3.fromRGB(116, 72, 214)
+		btn.BorderSizePixel = 0
+		btn.Text = "Meteor Tix " .. tostring(idx) .. folderHint
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamSemibold
+		btn.TextSize = 11
+		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		btn.Parent = meteorListFrame
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+
+		btn.MouseButton1Click:Connect(function()
+			local latestTargets = getMeteorTixTargets()
+			local chosen = latestTargets[idx]
+			if not chosen or not chosen.Parent then
+				setStatus("Meteor Tix " .. tostring(idx) .. " artik yok, yenileniyor", true)
+				rebuildMeteorButtons()
+				return
+			end
+
+			local pos = getPartOrModelPosition(chosen)
+			local character = player.Character
+			if character and pos then
+				teleportUprightToPos(character, pos)
+				setStatus("Meteor Tix " .. tostring(idx) .. " -> TP yapildi", false)
+			else
+				setStatus("Karakter veya konum bulunamadi!", true)
+			end
+		end)
+	end
+
+	meteorListFrame.CanvasSize = UDim2.new(0, 0, 0, #targets * (rowH + gap) + 6)
+end
+
+meteorRefreshBtn.MouseButton1Click:Connect(function()
+	rebuildMeteorButtons()
+	setStatus("Meteor listesi yenilendi", false)
+end)
+
+rebuildMeteorButtons()
 
 local function createTpButton(text, yPos, color)
 	local btn = Instance.new("TextButton")
@@ -666,7 +844,6 @@ local crystalTixToggleBtn, setCrystalTixVisual = createToggleRow("CrystalTix TP 
 local goldPieceToggleBtn, setGoldPieceVisual = createToggleRow("Gold Piece TP (0.5s)", 201, Color3.fromRGB(235, 145, 38))
 local craftToggleBtn, setCraftVisual = createToggleRow("Auto Craft Slot 1", 240, Color3.fromRGB(72, 185, 130))
 
--- Daha once alinmamis 3 yeni hedefe isinlanip orada durma fonksiyonu
 local function grabNewOres(folderName, memoryKey, labelName, amount)
 	quickGrabToken += 1
 	local myToken = quickGrabToken
@@ -732,7 +909,6 @@ local function grabNewOres(folderName, memoryKey, labelName, amount)
 	end)
 end
 
--- Ortak Loop Yardimcilari
 local function stopLoop(key, setVisualFn, labelName)
 	loopStates[key] = false
 	loopTokens[key] = loopTokens[key] + 1
@@ -798,18 +974,43 @@ local function startCraftLoop()
 		return screenGui.Parent ~= nil and loopStates.Craft and loopTokens.Craft == myToken
 	end
 
+	local function waitInterruptible(duration)
+		local elapsed = 0
+		while elapsed < duration and isActive() do
+			elapsed += task.wait(math.min(0.05, duration - elapsed))
+		end
+	end
+
 	task.spawn(function()
+		local lastSnapshot = nil
+		local unchangedCount = 0
+
 		while isActive() do
 			local detector = findCraftingClickDetector()
 			if detector then
-				triggerClickDetector(detector)
+				local currentSnapshot = getSlot1Snapshot(detector)
+				if currentSnapshot ~= "" and currentSnapshot == lastSnapshot then
+					unchangedCount += 1
+				else
+					lastSnapshot = currentSnapshot
+					unchangedCount = 0
+				end
+
+				if unchangedCount >= CRAFT_STALL_TICKS then
+					setStatus("Slot beklemede (1.5s mola)", false)
+					waitInterruptible(CRAFT_STALL_WAIT)
+					unchangedCount = 0
+					lastSnapshot = getSlot1Snapshot(detector)
+					if isActive() then
+						setStatus("Auto Craft Slot 1 aktif", false)
+					end
+				else
+					triggerClickDetector(detector)
+					waitInterruptible(CRAFT_CLICK_DELAY)
+				end
 			else
 				setStatus("Craft Slot 1 bulunamadi!", true)
-			end
-
-			local elapsed = 0
-			while elapsed < CRAFT_CLICK_DELAY and isActive() do
-				elapsed += task.wait(math.min(0.02, CRAFT_CLICK_DELAY - elapsed))
+				waitInterruptible(0.5)
 			end
 		end
 
